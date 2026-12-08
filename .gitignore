@@ -1,0 +1,34 @@
+# Fichiers d'environnement et secrets
+.env
+.env.*
+*.local.md
+SECRETS*
+secrets/
+*.pem
+*.key
+id_rsa*
+credentials*
+*.token
+
+# Python
+venv/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+report.xml
+
+# Logs et systeme
+*.log
+.DS_Store
+
+# Editeurs / IDE
+.vscode/
+.idea/
+
+# Jenkins
+jenkins_home/
+
+# Artefacts
+node_modules/
+*.tar

@@ -1,0 +1,12 @@
+# Image Jenkins personnalisee : Jenkins LTS + Docker CLI + Python
+# (le socket Docker de l'hote sera monte dans le conteneur pour build/push/run)
+FROM jenkins/jenkins:lts-jdk17
+
+USER root
+
+RUN apt-get update && \
+    apt-get install -y docker.io python3 python3-pip python3-venv curl && \
+    rm -rf /var/lib/apt/lists/*
+
+# On reste volontairement USER root : le conteneur doit pouvoir
+# utiliser le socket Docker monte depuis l'hote (/var/run/docker.sock)
