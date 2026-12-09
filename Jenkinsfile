@@ -42,6 +42,25 @@ pipeline {
             }
         }
 
+        // DevSecOps : scan de securite AVANT la publication sur Docker Hub.
+        // bandit = SAST (analyse statique du code Python)
+        // Trivy = vulnerabilites (CVE) HIGH/CRITICAL de l'image construite
+        // Non bloquant ici ; pour bloquer : retirer "|| true" et ajouter
+        // "--exit-code 1" a trivy (le build echoue si CVE critiques).
+        stage('Security') {
+            steps {
+                sh '''
+                    . venv/bin/activate
+                    echo "=== SAST : bandit (analyse statique du code) ==="
+                    pip install bandit -q
+                    bandit -r app.py test_app.py --skip B101 -q || true
+                    echo "=== Scan image : Trivy (vulnerabilites HIGH/CRITICAL) ==="
+                    docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+                        aquasec/trivy:latest image --severity HIGH,CRITICAL $IMAGE:$TAG || true
+                '''
+            }
+        }
+
         stage('Push') {
             steps {
                 withCredentials([usernamePassword(

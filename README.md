@@ -8,24 +8,45 @@ déploiement et vérification automatique.
 ## Fonctionnement du pipeline
 
 ```
-+----------+   +---------+   +------+   +-------+   +------+   +------+   +--------+   +--------+
-| Checkout |-->| Install |-->| Test |-->| Build |-->| Push |-->| Pull |-->| Deploy |-->| Verify |
-|   scm    |   |  venv   |   |pytest|   |docker |   |Docker|   |image |   | run    |   | /health|
-+----------+   +---------+   +------+   +-------+   +------+   +------+   +--------+   +--------+
++----------+   +---------+   +------+   +-------+   +----------+   +------+   +------+   +--------+   +--------+
+| Checkout |-->| Install |-->| Test |-->| Build |-->| Security |-->| Push |-->| Pull |-->| Deploy |-->| Verify |
+|   scm    |   |  venv   |   |pytest|   |docker |   |bandit +  |   |Docker|   |image |   | run    |   | /health|
++----------+   +---------+   +------+   +-------+   | Trivy    |   +------+   +------+   +--------+   +--------+
+                                                    +----------+
 ```
 
 1. **Checkout** — récupération du code depuis GitHub (`checkout scm`).
 2. **Install** — venv Python + `pip install -r requirements.txt`.
 3. **Test** — `pytest --junitxml=report.xml`, rapport JUnit publie dans Jenkins.
 4. **Build** — `docker build` avec deux tags : `$BUILD_NUMBER` et `latest`.
-5. **Push** — connexion Docker Hub via `withCredentials` (ID `dockerhub-creds`,
+5. **Security** — scan DevSecOps de l'image avant publication : **bandit**
+   (SAST, analyse statique du code Python) et **Trivy** (vulnerabilites
+   HIGH/CRITICAL de l'image, via le socket Docker monte). Non bloquant ici ;
+   `trivy --exit-code 1` le rend bloquant (build echoue si CVE critiques).
+6. **Push** — connexion Docker Hub via `withCredentials` (ID `dockerhub-creds`,
    configure dans l'UI Jenkins, aucun secret dans le depot), push des deux tags.
-6. **Pull** — suppression des tags locaux puis `docker pull` depuis Docker Hub
+7. **Pull** — suppression des tags locaux puis `docker pull` depuis Docker Hub
    (valide que l'image est bien publiee).
-7. **Deploy** — `docker rm -f` puis `docker run -d -p 5000:5000`.
-8. **Verify** — 10 essais (2 s d'intervalle) de `docker exec ... python -c ...`
+8. **Deploy** — `docker rm -f` puis `docker run -d -p 5000:5000`.
+9. **Verify** — 10 essais (2 s d'intervalle) de `docker exec ... python -c ...`
    qui interroge `http://localhost:5000/health` DEPUIS le conteneur (conteneur
    frere : on ne curl pas localhost depuis Jenkins). Echec du build si jamais OK.
+
+## Volet DevSecOps
+
+Le stage `Security` (insere entre `Build` et `Push`) applique le principe
+**shift-left** : la securite est verifiee avant la publication, pas apres.
+
+| Outil | Type | Ce qu'il detecte |
+|---|---|---|
+| `bandit` | SAST | mauvaises pratiques Python (imports dangereux, cles en dur...) |
+| `Trivy` | scan d'image | CVE (vulnerabilites connues) HIGH/CRITICAL de la base et des paquets |
+
+Mode actuel : **detectif** (rapport dans la console Jenkins, build toujours vert).
+Mode bloquant possible : `trivy image --exit-code 1 --severity CRITICAL`
+fait echouer le pipeline si une CVE critique est presente — aucune image
+vulnerable n'atteint alors Docker Hub. Les secrets, eux, ne transitent jamais
+par le depot : uniquement `withCredentials` (`dockerhub-creds`).
 
 En fin de build : `docker logout`.
 
@@ -91,7 +112,7 @@ flask-jenkins-cicd/
 ├── Dockerfile           # Image de l'application (gunicorn, port 5000)
 ├── .dockerignore
 ├── .gitignore
-├── Jenkinsfile          # Pipeline declaratif (8 stages)
+├── Jenkinsfile          # Pipeline declaratif (9 stages, dont Security)
 ├── Dockerfile.jenkins   # Jenkins LTS + docker.io + python3 (USER root)
 └── README.md
 ```
